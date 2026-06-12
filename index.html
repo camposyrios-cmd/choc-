@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Procesos de contratistas implicados</title>
+    
+    <!-- Fuentes tipográficas -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
+    
+    <!-- D3.js v7 -->
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+
+    <style>
+        /* Estilos Globales y Modo Oscuro */
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #0f172a;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            font-family: 'Inter', sans-serif;
+            overflow: hidden;
+        }
+
+        /* Contenedor Principal */
+        #viz-container {
+            position: relative;
+            width: 100%;
+            max-width: 800px;
+            height: 600px;
+            background-color: #111827;
+            border-radius: 16px;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+            overflow: hidden;
+        }
+
+        /* Lienzo SVG */
+        svg {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        /* Nodos (Células) */
+        .cell {
+            cursor: pointer;
+            transition: stroke-width 0.2s, filter 0.2s;
+        }
+
+        /* Brillo para contratos especiales */
+        @keyframes pulse-glow {
+            0% { filter: drop-shadow(0 0 4px rgba(250, 204, 21, 0.6)) brightness(1.1); stroke-width: 2px; }
+            50% { filter: drop-shadow(0 0 12px rgba(250, 204, 21, 1)) brightness(1.3); stroke-width: 4px; }
+            100% { filter: drop-shadow(0 0 4px rgba(250, 204, 21, 0.6)) brightness(1.1); stroke-width: 2px; }
+        }
+        
+        .cell.glow {
+            animation: pulse-glow 2s infinite;
+            stroke: #fde047 !important;
+        }
+        
+        /* Efecto hover suave en nodos no móviles */
+        @media (hover: hover) {
+            .cell:hover {
+                stroke-width: 3px;
+                filter: brightness(1.2);
+            }
+        }
+
+        /* Tooltip Flotante */
+        #tooltip {
+            position: absolute;
+            top: 0;
+            left: 0;
+            opacity: 0;
+            background: rgba(255, 255, 255, 0.85);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 12px;
+            padding: 12px 16px;
+            pointer-events: none;
+            font-size: 13px;
+            color: #1f2937;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+            transition: opacity 0.2s ease, transform 0.1s ease;
+            z-index: 10;
+            max-width: 250px;
+            transform: translate(-50%, -100%);
+        }
+
+        /* Elementos del Tooltip */
+        .tooltip-title {
+            font-weight: 600;
+            margin-bottom: 6px;
+            line-height: 1.2;
+            color: #111827;
+        }
+        .tooltip-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 4px;
+            gap: 12px;
+        }
+        .tooltip-label {
+            color: #6b7280;
+            font-size: 12px;
+        }
+        .tooltip-value {
+            font-weight: 600;
+            font-size: 13px;
+        }
+
+        /* Leyenda y Título Flotante */
+        #viz-header {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: white;
+            pointer-events: none;
+        }
+        #viz-header h1 {
+            margin: 0 0 8px 0;
+            font-size: 18px;
+            font-weight: 600;
+            letter-spacing: -0.5px;
+        }
+        .legend {
+            display: flex;
+            gap: 12px;
+            font-size: 12px;
+            color: #9ca3af;
+        }
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        /* Botón Reiniciar */
+        #btn-reset {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            background: rgba(255, 255, 255, 0.1);
+            color: white;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-family: 'Inter', sans-serif;
+            cursor: pointer;
+            backdrop-filter: blur(4px);
+            transition: background 0.2s;
+            display: none;
+        }
+        #btn-reset:hover {
+            background: rgba(255, 255, 255, 0.2);
+        }
+    </style>
+</head>
+<body>
+
+    <div id="viz-container">
+        <!-- Textos flotantes informativos -->
+        <div id="viz-header">
+            <h1>Procesos de contratistas implicados 2009 - 2026</h1>
+            <div class="legend">
+                <div class="legend-item">
+                    <div style="width: 12px; height: 12px; background: #9ca3af; border-radius: 2px;"></div>
+                    <span>Pers. Naturales</span>
+                </div>
+                <div class="legend-item">
+                    <div style="width: 12px; height: 12px; background: #9ca3af; border-radius: 50%;"></div>
+                    <span>Pers. Jurídicas</span>
+                </div>
+            </div>
+        </div>
+
+        <button id="btn-reset" onclick="initSimulation()">Reagrupar Células</button>
+
+        <!-- Elemento de información flotante -->
+        <div id="tooltip"></div>
+    </div>
+
+    <script>
+        // --- 1. DATOS INTEGRADOS (QUEMADOS) ---
+        const rawCsvString = `Fecha de Firma del Contrato,Valor Contrato,Nom Raz Social Contratista,,Tipo Documento Proveedor,Documento Proveedor
+01/08/2026,$137860000,TANIA MARCELA CHAVES ANGARITA,,Cédula de Ciudadanía,52694358
+05/09/2025,$97918666,TANIA MARCELA CHAVES ANGARITA,,Cédula de Ciudadanía,52694358
+05/09/2025,$97918666,TANIA MARCELA CHAVES ANGARITA,,Cédula de Ciudadanía,52694358
+01/07/2025,$83533333,TANIA MARCELA CHAVES ANGARITA,,Cédula de Ciudadanía,52694358
+01/23/2024,$167533333,TANIA MARCELA CHAVES ANGARITA,,Cédula de Ciudadanía,52694358
+01/05/2024,$68010800,TANIA MARCELA CHAVES ANGARITA,,Cédula de Ciudadanía,52694358
+04/27/2023,$123656000,TANIA MARCELA CHAVES ANGARITA,,Cédula de Ciudadanía,52694358
+,$168000000,TANIA MARCELA CHAVES ANGARITA,,Cédula de Ciudadanía,52694358
+12/01/2012,$3029497700,JUAN AMADO LIZARAZO,,Cédula de Ciudadanía,91206554
+12/01/2012,$3029497700,JUAN AMADO LIZARAZO,,Cédula de Ciudadanía,91206554
+12/01/2011,$199912080,JUAN AMADO LIZARAZO,,Cédula de Ciudadanía,91206554
+09/30/2010,$129973360,JUAN AMADO LIZARAZO,,Cédula de Ciudadanía,91206554
+08/12/2009,$98287380,JUAN AMADO LIZARAZO,,Cédula de Ciudadanía,91206554
+07/16/2009,$209781360,JUAN AMADO LIZARAZO,,Cédula de Ciudadanía,91206554
+12/31/2008,$812302296,JUAN AMADO LIZARAZO,,Cédula de Ciudadanía,91206554
+12/31/2008,$812302296,JUAN AMADO LIZARAZO,,Cédula de Ciudadanía,91206554
+12/31/2008,$812302296,JUAN AMADO LIZARAZO,,Cédula de Ciudadanía,91206554
+12/31/2008,$812302296,JUAN AMADO LIZARAZO,,Cédula de Ciudadanía,91206554
+12/23/2020,$1078687400,DISENOS INTERVENTORIAS Y SERVICIOS D.I.S S.A,,Nit de Persona Jurídica,800010028
+02/07/2017,$1857810468,DISENOS INTERVENTORIAS Y SERVICIOS D.I.S S.A,,Nit de Persona Jurídica,800010028
+12/28/2016,$2418600000,DISENOS INTERVENTORIAS Y SERVICIOS D.I.S S.A,,Nit de Persona Jurídica,800010028
+12/09/2015,$1202272189,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+12/31/2025,$377494239,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+10/15/2025,$1167573022,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+10/14/2025,$349259373,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+10/14/2025,$349259373,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+10/14/2025,$349259373,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+10/14/2025,$349259373,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+10/14/2025,$349259373,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+03/10/2025,$400000000,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+03/10/2025,$400000000,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+03/10/2025,$819953899,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+03/10/2025,$819953899,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+03/10/2025,$819953899,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+03/10/2025,$400000000,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+03/10/2025,$819953899,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+03/10/2025,$819953899,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+03/10/2025,$819953899,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+10/16/2024,$449999999,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+10/16/2024,$539999999,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+10/16/2024,$449999999,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+10/16/2024,$449999999,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+10/16/2024,$449999999,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+07/12/2024,$684322873,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+07/12/2024,$684322873,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+07/12/2024,$684322873,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+07/12/2024,$1031612473,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+07/12/2024,$1031612473,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+07/12/2024,$1031612473,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+11/27/2023,$1420896422,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+11/27/2023,$1350896422,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+11/27/2023,$1420896422,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+11/27/2023,$1420896422,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+11/27/2023,$1420896422,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+11/27/2023,$1420896422,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+09/18/2023,$6177528000,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+09/18/2023,$6177528000,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+09/18/2023,$6177528000,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+09/18/2023,$6177528000,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+09/13/2023,$317440949,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+07/28/2023,$727717789,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+07/28/2023,$727717789,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+07/13/2023,$725615247,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+07/13/2023,$725615247,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+07/13/2023,$677888459,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+07/13/2023,$725615247,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+07/13/2023,$725615247,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+07/13/2023,$677888459,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+07/13/2023,$677888459,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+12/22/2022,$535286860,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+10/20/2022,$4120822440,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+10/20/2022,$5036560760,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+09/19/2022,$517362513,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+05/24/2022,$6092055656,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+05/24/2022,$6252069312,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+05/24/2022,$5192055103,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+05/24/2022,$6252069312,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+05/24/2022,$6252069312,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+05/24/2022,$6252069312,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+05/24/2022,$6092055656,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+05/24/2022,$5192055103,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+05/24/2022,$5192055103,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+12/15/2021,$1749509881,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+12/15/2021,$1749509881,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+11/11/2021,$2383585359,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+11/08/2021,$1414580324,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+06/29/2021,$330000000,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+12/15/2020,$445600236,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+11/26/2020,$3879013111,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+11/26/2020,$3879013111,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+11/11/2020,$1886133903,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+08/24/2020,$199903806,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+01/16/2020,$647412675,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+01/16/2020,$647412675,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+01/07/2020,$1759174536,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+06/20/2019,$323373932,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+05/29/2019,$37263660,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+11/30/2018,$359992850,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+09/22/2018,$1117667278,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+08/24/2018,$1081000000,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+08/24/2018,$1081000000,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+08/16/2018,$564665579,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+04/25/2014,$5518468232,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+04/25/2014,$5518468232,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+04/25/2014,$5518468232,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+04/25/2014,$5518468232,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+04/25/2014,$5518468232,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+04/25/2014,$5518468232,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+04/25/2014,$5518468232,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+,$1081000000,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+,$120433638,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+,$485145193,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+09/06/2010,$97000000,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+12/30/2009,$649660000,GEOTECNIA Y CIMIENTOS INGEOCIM SAS,,Nit de Persona Jurídica,800155100
+12/14/2017,$103279400,CODIPRO INGENIERIA Y ARQUITECTURA LTDA CONSTRUCCIONES DISENOS Y PROYECTOS,,Nit de Persona Jurídica,800172033
+08/26/2017,$158969720,CODIPRO INGENIERIA Y ARQUITECTURA LTDA CONSTRUCCIONES DISENOS Y PROYECTOS,,Nit de Persona Jurídica,800172033
+05/31/2017,$79985850,CODIPRO INGENIERIA Y ARQUITECTURA LTDA CONSTRUCCIONES DISENOS Y PROYECTOS,,Nit de Persona Jurídica,800172033
+09/03/2015,$283000000,CODIPRO INGENIERIA Y ARQUITECTURA LTDA CONSTRUCCIONES DISENOS Y PROYECTOS,,Nit de Persona Jurídica,800172033
+02/07/2013,$140336568,CODIPRO INGENIERIA Y ARQUITECTURA LTDA CONSTRUCCIONES DISENOS Y PROYECTOS,,Nit de Persona Jurídica,800172033
+12/14/2020,$6418510279,SOLARTE NACIONAL DE CONSTRUCCIONES SAS-SONACOL SAS.,,Nit de Persona Jurídica,830129289
+04/27/2020,$2103247600,SOLARTE NACIONAL DE CONSTRUCCIONES SAS-SONACOL SAS.,,Nit de Persona Jurídica,830129289
+04/03/2020,$4004027148,SOLARTE NACIONAL DE CONSTRUCCIONES SAS-SONACOL SAS.,,Nit de Persona Jurídica,830129289
+11/01/2019,$6842775011,SOLARTE NACIONAL DE CONSTRUCCIONES SAS-SONACOL SAS.,,Nit de Persona Jurídica,830129289
+09/07/2018,$2452477941,SOLARTE NACIONAL DE CONSTRUCCIONES SAS-SONACOL SAS.,,Nit de Persona Jurídica,830129289
+09/11/2017,$2800000000,SOLARTE NACIONAL DE CONSTRUCCIONES SAS-SONACOL SAS.,,Nit de Persona Jurídica,830129289
+10/20/2014,$13599667801,SOLARTE NACIONAL DE CONSTRUCCIONES SAS-SONACOL SAS.,,Nit de Persona Jurídica,830129289
+10/20/2014,$13599667801,SOLARTE NACIONAL DE CONSTRUCCIONES SAS-SONACOL SAS.,,Nit de Persona Jurídica,830129289
+12/24/2021,$46272964343,SOLARTE NACIONAL DE CONSTRUCCIONES SAS-SONACOL SAS.,,Nit de Persona Jurídica,830129289
+12/24/2021,$46272964343,SOLARTE NACIONAL DE CONSTRUCCIONES SAS-SONACOL SAS.,,Nit de Persona Jurídica,830129289
+12/24/2021,$52272964343,SOLARTE NACIONAL DE CONSTRUCCIONES SAS-SONACOL SAS.,,Nit de Persona Jurídica,830129289
+12/24/2021,$46272964343,SOLARTE NACIONAL DE CONSTRUCCIONES SAS-SONACOL SAS.,,Nit de Persona Jurídica,830129289
+10/19/2020,$12224422492,SOLARTE NACIONAL DE CONSTRUCCIONES SAS-SONACOL SAS.,,Nit de Persona Jurídica,830129289
+10/19/2020,$12224422492,SOLARTE NACIONAL DE CONSTRUCCIONES SAS-SONACOL SAS.,,Nit de Persona Jurídica,830129289
+03/03/2020,$31160959771,SOLARTE NACIONAL DE CONSTRUCCIONES SAS-SONACOL SAS.,,Nit de Persona Jurídica,830129289
+03/03/2020,$31160959771,SOLARTE NACIONAL DE CONSTRUCCIONES SAS-SONACOL SAS.,,Nit de Persona Jurídica,830129289
+02/13/2020,$45246288294,SOLARTE NACIONAL DE CONSTRUCCIONES SAS-SONACOL SAS.,,Nit de Persona Jurídica,830129289
+04/05/2019,$6557017425,SOLARTE NACIONAL DE CONSTRUCCIONES SAS-SONACOL SAS.,,Nit de Persona Jurídica,830129289
+06/12/2018,$9051633753,SOLARTE NACIONAL DE CONSTRUCCIONES SAS-SONACOL SAS.,,Nit de Persona Jurídica,830129289
+06/05/2018,$9745256949,SOLARTE NACIONAL DE CONSTRUCCIONES SAS-SONACOL SAS.,,Nit de Persona Jurídica,830129289
+,$1908261265,CONSULTORIA INTEGRAL EN INGENIERIA SA DE CV,,Nit de Persona Jurídica,900295495
+,$611075709,CONSULTORIA INTEGRAL EN INGENIERIA SA DE CV,,Nit de Persona Jurídica,900295495
+12/27/2017,$7037389502,EUROESTUDIOS S.A.S.,,Nit de Persona Jurídica,900436114
+12/21/2017,$4513694192,EUROESTUDIOS S.A.S.,,Nit de Persona Jurídica,900436114
+05/05/2017,$71024200000,EUROESTUDIOS S.A.S.,,Nit de Persona Jurídica,900436114
+05/05/2017,$71024200000,EUROESTUDIOS S.A.S.,,Nit de Persona Jurídica,900436114
+01/19/2017,$2727000000,EUROESTUDIOS S.A.S.,,Nit de Persona Jurídica,900436114
+01/19/2017,$2727000000,EUROESTUDIOS S.A.S.,,Nit de Persona Jurídica,900436114
+12/29/2023,$4295962807,EUROESTUDIOS INGENIEROS DE CONSULTA SAS,,Nit de Persona Jurídica,900753174
+12/29/2023,$4208554936,EUROESTUDIOS INGENIEROS DE CONSULTA SAS,,Nit de Persona Jurídica,900753174
+12/29/2023,$4146523544,EUROESTUDIOS INGENIEROS DE CONSULTA SAS,,Nit de Persona Jurídica,900753174
+12/29/2023,$4239570632,EUROESTUDIOS INGENIEROS DE CONSULTA SAS,,Nit de Persona Jurídica,900753174
+12/29/2023,$4723577225,EUROESTUDIOS INGENIEROS DE CONSULTA SAS,,Nit de Persona Jurídica,900753174
+12/28/2016,$10906320000,CONSORCIO CONEXION NUQUI,,Nit de Persona Jurídica,901037200
+12/27/2023,$234980739,MAURICIO FERNANDO PRIETO,,Cédula de Ciudadanía,1049625075
+12/27/2023,$537113815,MAURICIO FERNANDO PRIETO,,Cédula de Ciudadanía,1049625075
+12/12/2023,$1743524155,MAURICIO FERNANDO PRIETO,,Cédula de Ciudadanía,1049625075
+12/12/2023,$1743524155,MAURICIO FERNANDO PRIETO,,Cédula de Ciudadanía,1049625075
+10/31/2022,$100000000,MAURICIO FERNANDO PRIETO,,Cédula de Ciudadanía,1049625075
+12/26/2017,$36388328,MAURICIO FERNANDO PRIETO,,Cédula de Ciudadanía,1049625075
+10/16/2014,$5000000,MAURICIO FERNANDO PRIETO,,Cédula de Ciudadanía,1049625075
+,$213506706,MAURICIO FERNANDO PRIETO,,Cédula de Ciudadanía,1049625075
+11/11/2021,$761641616,CODIPRO INGENIERÍA Y ARQUITECTURA LTDA.,,Nit de Persona Jurídica,8001720332
+11/11/2021,$761641616,CODIPRO INGENIERÍA Y ARQUITECTURA LTDA.,,Nit de Persona Jurídica,8001720332
+11/05/2021,$1066361105,CODIPRO INGENIERÍA Y ARQUITECTURA LTDA.,,Nit de Persona Jurídica,8001720332
+11/05/2021,$1066361105,CODIPRO INGENIERÍA Y ARQUITECTURA LTDA.,,Nit de Persona Jurídica,8001720332
+09/30/2021,$1098060672,CODIPRO INGENIERÍA Y ARQUITECTURA LTDA.,,Nit de Persona Jurídica,8001720332
+01/16/2020,$323371076,CODIPRO INGENIERÍA Y ARQUITECTURA LTDA.,,Nit de Persona Jurídica,8001720332
+11/06/2019,$239999405,CODIPRO INGENIERÍA Y ARQUITECTURA LTDA.,,Nit de Persona Jurídica,8001720332
+03/19/2019,$308300202,CODIPRO INGENIERÍA Y ARQUITECTURA LTDA.,,Nit de Persona Jurídica,8001720332
+12/20/2018,$338582800,CODIPRO INGENIERÍA Y ARQUITECTURA LTDA.,,Nit de Persona Jurídica,8001720332
+07/17/2018,$1534601853,CODIPRO INGENIERÍA Y ARQUITECTURA LTDA.,,Nit de Persona Jurídica,8001720332
+07/11/2018,$508701878,CODIPRO INGENIERÍA Y ARQUITECTURA LTDA.,,Nit de Persona Jurídica,8001720332
+09/17/2014,$119000000,CODIPRO INGENIERÍA Y ARQUITECTURA LTDA.,,Nit de Persona Jurídica,8001720332
+09/11/2014,$360000000,CODIPRO INGENIERÍA Y ARQUITECTURA LTDA.,,Nit de Persona Jurídica,8001720332
+01/24/2014,$320000000,CODIPRO INGENIERÍA Y ARQUITECTURA LTDA.,,Nit de Persona Jurídica,8001720332
+12/23/2004,$69600000,CODIPRO INGENIERÍA Y ARQUITECTURA LTDA.,,Nit de Persona Jurídica,8001720332`;
+
+        // Lista de contratos a resaltar
+        const specialContracts = ['1110-2018', '2194 de 2016', '2199-2016', '2205 de 2021', '2206 de 2021', '2272 de 2021'];
+
+        // Parsear el string CSV
+        const parsedData = d3.csvParse(rawCsvString, d => {
+            let valStr = d["Valor Contrato"] || "0";
+            let valNum = parseFloat(valStr.replace(/[^0-9.-]+/g, ""));
+            
+            let isSpecial = false;
+            for (let key in d) {
+                if (d[key] && specialContracts.some(sc => d[key].toString().includes(sc))) {
+                    isSpecial = true;
+                    break;
+                }
+            }
+            
+            return {
+                "Fecha": d["Fecha de Firma del Contrato"] || d["Fecha"] || "Desconocida",
+                "Valor Contrato": isNaN(valNum) ? 0 : valNum,
+                "Nom Raz Social Contratista": d["Nom Raz Social Contratista"] || "Desconocido",
+                "Tipo Documento Proveedor": d["Tipo Documento Proveedor"] || "Desconocido",
+                "isSpecial": isSpecial
+            };
+        });
+
+        let currentData = parsedData.filter(d => d["Valor Contrato"] > 0 && d["Nom Raz Social Contratista"] !== "Desconocido");
+
+        // --- 2. CONFIGURACIÓN INICIAL ---
+        const container = document.getElementById('viz-container');
+        let width = container.clientWidth;
+        let height = container.clientHeight;
+        
+        const formatCOP = new Intl.NumberFormat('es-CO', { 
+            style: 'currency', 
+            currency: 'COP',
+            maximumFractionDigits: 0 
+        }).format;
+
+        // Paleta de 12 colores distintos para los contratistas
+        const contractorColors = d3.scaleOrdinal([
+            "#ef4444", "#f97316", "#f59e0b", "#eab308", 
+            "#84cc16", "#22c55e", "#06b6d4", "#3b82f6", 
+            "#6366f1", "#a855f7", "#ec4899", "#f43f5e"
+        ]);
+
+        // Generador de formas D3 (Círculo = Jurídica, Cuadrado = Natural)
+        const symbolGenerator = d3.symbol();
+        function getSymbolType(typeStr) {
+            return (typeStr && typeStr.includes('Nit')) ? d3.symbolCircle : d3.symbolSquare;
+        }
+
+        const svg = d3.select("#viz-container")
+            .insert("svg", ":first-child")
+            .attr("viewBox", [0, 0, width, height]);
+
+        const tooltip = d3.select("#tooltip");
+        
+        let simulation, nodes = [], nodeElements;
+        let radiusScale = d3.scaleSqrt().range([10, 60]);
+
+        // --- 3. LÓGICA DE DATOS Y AGRUPACIÓN ---
+        function prepareInitialData() {
+            const grouped = d3.rollup(currentData,
+                v => ({
+                    totalValue: d3.sum(v, d => d["Valor Contrato"]),
+                    contracts: v,
+                    type: v[0]["Tipo Documento Proveedor"],
+                    name: v[0]["Nom Raz Social Contratista"],
+                    hasSpecial: v.some(c => c.isSpecial)
+                }),
+                d => d["Nom Raz Social Contratista"]
+            );
+
+            let initialNodes = Array.from(grouped, ([key, value], i) => ({
+                id: `group_${i}`,
+                name: value.name,
+                type: value.type,
+                value: value.totalValue,
+                contracts: value.contracts,
+                hasSpecial: value.hasSpecial,
+                isGroup: true,
+                x: width / 2 + (Math.random() - 0.5) * 100,
+                y: height / 2 + (Math.random() - 0.5) * 100
+            }));
+
+            const maxVal = d3.max(initialNodes, d => d.value);
+            const maxRadius = Math.max(10, 60 - (initialNodes.length / 20)); 
+            const minRadius = initialNodes.length > 50 ? 3 : 10;
+            radiusScale.range([minRadius, maxRadius]).domain([0, maxVal]);
+
+            initialNodes.forEach(d => { d.r = radiusScale(d.value); });
+            return initialNodes;
+        }
+
+        // --- 4. RENDERIZADO Y SIMULACIÓN ---
+        function initSimulation() {
+            document.getElementById('btn-reset').style.display = 'none';
+            nodes = prepareInitialData();
+            
+            svg.selectAll(".cell").remove();
+            nodeElements = svg.append("g").selectAll(".cell");
+
+            simulation = d3.forceSimulation(nodes)
+                .velocityDecay(0.35)
+                .force("x", d3.forceX(width / 2).strength(0.06))
+                .force("y", d3.forceY(height / 2).strength(0.06))
+                .force("charge", d3.forceManyBody().strength(nodes.length > 50 ? -4 : -15))
+                .force("collide", d3.forceCollide().radius(d => d.r + 1.5).iterations(3))
+                .on("tick", ticked);
+
+            updateRender();
+        }
+
+        function updateRender() {
+            nodeElements = nodeElements.data(nodes, d => d.id);
+
+            nodeElements.exit()
+                .transition()
+                .duration(400)
+                .attr("d", d => symbolGenerator.type(getSymbolType(d.type)).size(0)())
+                .remove();
+
+            const nodeEnter = nodeElements.enter()
+                .append("path")
+                .attr("class", d => (d.isGroup && d.hasSpecial) || (!d.isGroup && d.isSpecial) ? "cell glow" : "cell")
+                .attr("d", d => symbolGenerator.type(getSymbolType(d.type)).size(0)())
+                .attr("fill", d => contractorColors(d.name))
+                .attr("stroke", "#111827")
+                .attr("stroke-width", 2)
+                .on("pointerover", showTooltip)
+                .on("pointermove", moveTooltip)
+                .on("pointerout", hideTooltip)
+                .on("click", explodeNode)
+                .on("touchstart", handleTouch, {passive: false});
+
+            nodeEnter.transition()
+                .duration(500)
+                .ease(d3.easeElasticOut)
+                .attr("d", d => symbolGenerator.type(getSymbolType(d.type)).size(Math.PI * Math.pow(d.r, 2))());
+
+            nodeElements = nodeEnter.merge(nodeElements);
+
+            simulation.nodes(nodes);
+            simulation.alpha(1).restart();
+        }
+
+        function ticked() {
+            nodeElements.attr("transform", d => {
+                d.x = Math.max(d.r, Math.min(width - d.r, d.x));
+                d.y = Math.max(d.r, Math.min(height - d.r, d.y));
+                return `translate(${d.x}, ${d.y})`;
+            });
+        }
+
+        // --- 5. INTERACCIONES (EXPLOSIÓN / DRILL-DOWN) ---
+        function explodeNode(event, d) {
+            if (!d.isGroup) return;
+            hideTooltip();
+            
+            document.getElementById('btn-reset').style.display = 'block';
+
+            nodes = nodes.filter(n => n.id !== d.id);
+
+            const children = d.contracts.map((c, i) => {
+                const childValue = c["Valor Contrato"];
+                return {
+                    id: `${d.id}_child_${i}`,
+                    name: d.name,
+                    type: d.type,
+                    value: childValue,
+                    fecha: c["Fecha"],
+                    isGroup: false,
+                    isSpecial: c.isSpecial,
+                    r: radiusScale(childValue),
+                    x: d.x + (Math.random() - 0.5), 
+                    y: d.y + (Math.random() - 0.5),
+                    vx: (Math.random() - 0.5) * 5,
+                    vy: (Math.random() - 0.5) * 5
+                };
+            });
+
+            nodes.push(...children);
+            updateRender();
+        }
+
+        function handleTouch(event, d) {
+            event.preventDefault(); 
+            showTooltip(event, d);
+            explodeNode(event, d);
+        }
+
+        // --- 6. TOOLTIP ---
+        function showTooltip(event, d) {
+            let extraInfo = d.isGroup 
+                ? `<div class="tooltip-row"><span class="tooltip-label">Contratos:</span><span class="tooltip-value">${d.contracts.length}</span></div>` 
+                : `<div class="tooltip-row"><span class="tooltip-label">Fecha:</span><span class="tooltip-value">${d.fecha}</span></div>`;
+
+            let specialBadge = ((d.isGroup && d.hasSpecial) || (!d.isGroup && d.isSpecial)) 
+                ? `<div style="background: rgba(250, 204, 21, 0.2); color: #eab308; border: 1px solid rgba(250,204,21,0.5); padding: 4px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; margin-bottom: 8px; display: inline-block;">✨ Contrato de Interés</div>` 
+                : '';
+
+            tooltip.html(`
+                ${specialBadge}
+                <div class="tooltip-title">${d.name}</div>
+                <div class="tooltip-row">
+                    <span class="tooltip-label">Tipo:</span>
+                    <span class="tooltip-value">${d.type.includes('Nit') ? 'Jurídica' : 'Natural'}</span>
+                </div>
+                ${extraInfo}
+                <div style="margin-top:8px; padding-top:8px; border-top:1px solid #e5e7eb;">
+                    <div class="tooltip-label" style="margin-bottom:2px">Valor Total</div>
+                    <div class="tooltip-value" style="color: #059669;">${formatCOP(d.value)}</div>
+                </div>
+            `);
+            tooltip.style("opacity", 1);
+            moveTooltip(event);
+        }
+
+        function moveTooltip(event) {
+            const [x, y] = d3.pointer(event, container);
+            tooltip.style("transform", `translate(calc(${x}px - 50%), calc(${y}px - 100% - 15px))`);
+        }
+
+        function hideTooltip() {
+            tooltip.style("opacity", 0);
+        }
+
+        // --- 7. RESIZE LISTENER ---
+        window.addEventListener('resize', () => {
+            width = container.clientWidth;
+            height = container.clientHeight;
+            svg.attr("viewBox", [0, 0, width, height]);
+            if (simulation) {
+                simulation.force("x", d3.forceX(width / 2).strength(0.06))
+                          .force("y", d3.forceY(height / 2).strength(0.06));
+                simulation.alpha(0.3).restart();
+            }
+        });
+
+        // Iniciar inmediatamente
+        initSimulation();
+
+    </script>
+</body>
+</html>
